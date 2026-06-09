@@ -1,0 +1,516 @@
+// =====================================================================
+//  Ngon — Food Delivery — Prisma Schema
+//  Database: PostgreSQL (Supabase / Neon)
+//  Lệnh: npm run db:migrate (dev)  |  npm run db:push  |  npm run db:seed
+// =====================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL") // dùng cho migrate khi qua pgbouncer (Supabase/Neon)
+}
+
+// ----------------------------- ENUMS ---------------------------------
+
+enum Role {
+  CUSTOMER // khách hàng
+  RESTAURANT // chủ nhà hàng
+  ADMIN // quản trị toàn sàn
+  RIDER // tài xế
+}
+
+enum RestaurantStatus {
+  PENDING // chờ admin duyệt
+  ACTIVE // đang hoạt động
+  SUSPENDED // tạm khóa
+  CLOSED // đóng cửa
+}
+
+enum OrderStatus {
+  PENDING // chờ nhà hàng xác nhận
+  CONFIRMED // đã xác nhận
+  PREPARING // đang nấu
+  READY // sẵn sàng giao
+  DELIVERING // đang giao
+  COMPLETED // hoàn tất
+  CANCELLED // đã hủy
+}
+
+enum PaymentMethod {
+  COD // tiền mặt khi nhận hàng
+  STRIPE // thẻ quốc tế
+  MOMO
+  VNPAY
+  ZALOPAY
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum DiscountType {
+  PERCENT // giảm theo %
+  FIXED // giảm số tiền cố định
+}
+
+enum NotificationType {
+  ORDER_UPDATE
+  PROMOTION
+  SYSTEM
+}
+
+// --------------------------- AUTH / USER -----------------------------
+// Tương thích Auth.js (NextAuth) Prisma Adapter.
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  phone         String?
+  passwordHash  String? // null nếu chỉ đăng nhập bằng Google
+  role          Role      @default(CUSTOMER)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts      Account[]
+  sessions      Session[]
+  addresses     Address[]
+  orders        Order[]
+  reviews       Review[]
+  favorites     Favorite[]
+  notifications Notification[]
+  cart          Cart?
+  restaurant    Restaurant? // nếu role = RESTAURANT (chủ sở hữu)
+  rider         Rider?
+
+  @@index([role])
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ----------------------------- ADDRESS -------------------------------
+
+model Address {
+  id        String   @id @default(cuid())
+  userId    String
+  label     String   @default("Nhà") // Nhà / Công ty / ...
+  recipient String // tên người nhận
+  phone     String
+  line      String // số nhà, tên đường
+  ward      String? // phường/xã
+  district  String? // quận/huyện
+  city      String // tỉnh/thành
+  note      String? // ghi chú cho tài xế
+  lat       Float
+  lng       Float
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orders Order[]
+
+  @@index([userId])
+}
+
+// --------------------------- RESTAURANT ------------------------------
+
+model Restaurant {
+  id          String           @id @default(cuid())
+  ownerId     String?          @unique // User có role RESTAURANT
+  name        String
+  slug        String           @unique
+  description String?
+  coverImage  String?
+  logoImage   String?
+  phone       String?
+  status      RestaurantStatus @default(PENDING)
+
+  // Địa chỉ & toạ độ (để tính khoảng cách giao hàng)
+  addressLine String
+  city        String
+  lat         Float
+  lng         Float
+
+  // Cấu hình giao hàng
+  baseShippingFee   Int     @default(15000) // phí ship cơ bản (VND)
+  baseDistanceKm    Float   @default(2)
+  perKmFee          Int     @default(5000)
+  maxRadiusKm       Float   @default(10)
+  freeShipThreshold Int? // miễn phí ship nếu đơn >= ngưỡng
+  minOrder          Int     @default(0)
+  estimatedPrepMin  Int     @default(20) // thời gian chuẩn bị ước tính (phút)
+
+  // Đánh giá tổng hợp (denormalized để hiển thị nhanh)
+  ratingAvg   Float @default(0)
+  ratingCount Int   @default(0)
+
+  isFeatured Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  owner        User?            @relation(fields: [ownerId], references: [id])
+  categoryId   String?
+  category     Category?        @relation(fields: [categoryId], references: [id])
+  menuGroups   MenuGroup[]
+  menuItems    MenuItem[]
+  orders       Order[]
+  reviews      Review[]
+  promotions   Promotion[]
+  favorites    Favorite[]
+  openingHours OpeningHour[]
+
+  @@index([status])
+  @@index([categoryId])
+  @@index([isFeatured])
+}
+
+// Giờ mở cửa theo thứ trong tuần (0 = CN ... 6 = Thứ 7)
+model OpeningHour {
+  id           String     @id @default(cuid())
+  restaurantId String
+  dayOfWeek    Int // 0..6
+  openTime     String // "08:00"
+  closeTime    String // "22:00"
+  isClosed     Boolean    @default(false)
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@unique([restaurantId, dayOfWeek])
+}
+
+// Danh mục toàn hệ thống (Lẩu, Cơm, Trà sữa, ...)
+model Category {
+  id          String       @id @default(cuid())
+  name        String       @unique
+  slug        String       @unique
+  icon        String? // emoji hoặc tên icon
+  image       String?
+  sortOrder   Int          @default(0)
+  restaurants Restaurant[]
+
+  @@index([sortOrder])
+}
+
+// Nhóm món trong một nhà hàng (Khai vị, Món chính, Đồ uống...)
+model MenuGroup {
+  id           String     @id @default(cuid())
+  restaurantId String
+  name         String
+  sortOrder    Int        @default(0)
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  items        MenuItem[]
+
+  @@index([restaurantId])
+}
+
+model MenuItem {
+  id           String   @id @default(cuid())
+  restaurantId String
+  groupId      String?
+  name         String
+  description  String?
+  image        String?
+  basePrice    Int // giá gốc (VND)
+  isAvailable  Boolean  @default(true) // còn hàng?
+  isBestSeller Boolean  @default(false)
+  soldCount    Int      @default(0) // phục vụ "bán chạy"
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  restaurant  Restaurant      @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  group       MenuGroup?      @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  variants    ItemVariant[] // size: nhỏ/vừa/lớn
+  optionGroups ItemOptionGroup[] // nhóm topping
+  cartItems   CartItem[]
+  orderItems  OrderItem[]
+  favorites   Favorite[]
+
+  @@index([restaurantId])
+  @@index([groupId])
+  @@index([isBestSeller])
+}
+
+// Biến thể bắt buộc chọn 1 (vd: Size S/M/L) — modifier giá cộng dồn
+model ItemVariant {
+  id         String   @id @default(cuid())
+  menuItemId String
+  name       String // "Size L"
+  priceDelta Int      @default(0) // cộng thêm vào basePrice
+  isDefault  Boolean  @default(false)
+  menuItem   MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+
+  @@index([menuItemId])
+}
+
+// Nhóm tuỳ chọn / topping (vd "Topping", "Mức đường")
+model ItemOptionGroup {
+  id         String       @id @default(cuid())
+  menuItemId String
+  name       String
+  minSelect  Int          @default(0) // 0 = không bắt buộc
+  maxSelect  Int          @default(5)
+  menuItem   MenuItem     @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  options    ItemOption[]
+
+  @@index([menuItemId])
+}
+
+model ItemOption {
+  id            String          @id @default(cuid())
+  optionGroupId String
+  name          String // "Trân châu đen"
+  priceDelta    Int             @default(0)
+  optionGroup   ItemOptionGroup @relation(fields: [optionGroupId], references: [id], onDelete: Cascade)
+
+  @@index([optionGroupId])
+}
+
+// ------------------------------ CART ---------------------------------
+
+model Cart {
+  id        String     @id @default(cuid())
+  userId    String     @unique
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items     CartItem[]
+}
+
+model CartItem {
+  id         String   @id @default(cuid())
+  cartId     String
+  menuItemId String
+  quantity   Int      @default(1)
+  note       String?
+  // Lưu lựa chọn biến thể + topping dạng JSON: { variantId, optionIds: [] }
+  selections Json?
+  // Đơn giá đã tính sẵn (basePrice + delta) để hiển thị nhanh
+  unitPrice  Int
+
+  cart     Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  menuItem MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+
+  @@index([cartId])
+}
+
+// ------------------------------ ORDER --------------------------------
+
+model Order {
+  id           String      @id @default(cuid())
+  code         String      @unique // mã đơn hiển thị, vd "NGON-2K3F9"
+  userId       String
+  restaurantId String
+  addressId    String?
+  riderId      String?
+  status       OrderStatus @default(PENDING)
+
+  // Snapshot tiền (không phụ thuộc giá hiện tại của món)
+  subtotal     Int
+  discount     Int           @default(0)
+  shippingFee  Int           @default(0)
+  total        Int
+  distanceKm   Float?
+  couponCode   String?
+
+  paymentMethod PaymentMethod @default(COD)
+  driverNote    String? // ghi chú cho tài xế
+  scheduledFor  DateTime? // thời gian giao hẹn trước (null = giao ngay)
+  estimatedReadyAt DateTime?
+  placedAt      DateTime      @default(now())
+  completedAt   DateTime?
+
+  user          User                 @relation(fields: [userId], references: [id])
+  restaurant    Restaurant           @relation(fields: [restaurantId], references: [id])
+  address       Address?             @relation(fields: [addressId], references: [id])
+  rider         Rider?               @relation(fields: [riderId], references: [id])
+  items         OrderItem[]
+  statusHistory OrderStatusHistory[]
+  payment       Payment?
+  review        Review?
+
+  @@index([userId])
+  @@index([restaurantId])
+  @@index([status])
+  @@index([riderId])
+}
+
+model OrderItem {
+  id         String   @id @default(cuid())
+  orderId    String
+  menuItemId String?
+  // Snapshot tên/giá tại thời điểm đặt
+  name       String
+  unitPrice  Int
+  quantity   Int
+  note       String?
+  selections Json? // mô tả biến thể/topping đã chọn
+
+  order    Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItem MenuItem? @relation(fields: [menuItemId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+}
+
+model OrderStatusHistory {
+  id        String      @id @default(cuid())
+  orderId   String
+  status    OrderStatus
+  note      String?
+  createdAt DateTime    @default(now())
+  order     Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+}
+
+model Payment {
+  id            String        @id @default(cuid())
+  orderId       String        @unique
+  method        PaymentMethod
+  status        PaymentStatus @default(PENDING)
+  amount        Int
+  // Tham chiếu cổng thanh toán (Stripe paymentIntent / MoMo transId ...)
+  providerRef   String?
+  paidAt        DateTime?
+  createdAt     DateTime      @default(now())
+  order         Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+// ------------------------ REVIEW / FAVORITE --------------------------
+
+model Review {
+  id           String   @id @default(cuid())
+  userId       String
+  restaurantId String
+  orderId      String?  @unique // mỗi đơn đánh giá 1 lần
+  rating       Int // 1..5
+  comment      String?
+  images       String[] @default([])
+  createdAt    DateTime @default(now())
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  order      Order?     @relation(fields: [orderId], references: [id])
+
+  @@index([restaurantId])
+  @@index([userId])
+}
+
+model Favorite {
+  id           String      @id @default(cuid())
+  userId       String
+  restaurantId String?
+  menuItemId   String?
+  createdAt    DateTime    @default(now())
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  restaurant Restaurant? @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  menuItem   MenuItem?   @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, restaurantId])
+  @@unique([userId, menuItemId])
+  @@index([userId])
+}
+
+// ---------------------------- PROMOTION ------------------------------
+
+model Promotion {
+  id           String       @id @default(cuid())
+  code         String       @unique
+  title        String
+  description  String?
+  type         DiscountType
+  value        Int // % (0-100) hoặc số tiền VND
+  maxDiscount  Int? // trần giảm với PERCENT
+  minOrder     Int          @default(0)
+  // null = mã toàn sàn (admin). Có giá trị = mã của 1 nhà hàng.
+  restaurantId String?
+  usageLimit   Int? // tổng số lượt dùng
+  usedCount    Int          @default(0)
+  perUserLimit Int          @default(1)
+  startsAt     DateTime     @default(now())
+  endsAt       DateTime?
+  isActive     Boolean      @default(true)
+  createdAt    DateTime     @default(now())
+
+  restaurant Restaurant? @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@index([restaurantId])
+  @@index([isActive])
+}
+
+// --------------------------- NOTIFICATION ----------------------------
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  type      NotificationType @default(SYSTEM)
+  title     String
+  body      String?
+  link      String? // điều hướng khi bấm
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([isRead])
+}
+
+// ------------------------------ RIDER --------------------------------
+
+model Rider {
+  id            String   @id @default(cuid())
+  userId        String   @unique
+  vehiclePlate  String?
+  phone         String?
+  isOnline      Boolean  @default(false)
+  // Vị trí hiện tại (cập nhật realtime khi giao hàng)
+  currentLat    Float?
+  currentLng    Float?
+  ratingAvg     Float    @default(0)
+  createdAt     DateTime @default(now())
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orders Order[]
+}

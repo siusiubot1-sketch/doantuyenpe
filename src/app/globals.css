@@ -1,0 +1,152 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/**
+ * TOKEN MÀU — DESIGN SYSTEM "Ngon"
+ * Tất cả màu dạng HSL (không kèm hsl()) để Tailwind bọc hsl(var(--x)).
+ * Dark mode đẹp ngang sáng: nền xanh-than ấm, brand sáng hơn cho tương phản.
+ */
+@layer base {
+  :root {
+    --background: 30 100% 99%; /* trắng ngà ấm */
+    --foreground: 20 14% 12%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 20 14% 12%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 20 14% 12%;
+
+    /* Brand coral/cam */
+    --brand: 12 90% 60%;
+    --brand-foreground: 0 0% 100%;
+
+    /* Accent xanh lá tươi */
+    --mint: 152 60% 44%;
+    --mint-foreground: 0 0% 100%;
+
+    --primary: 12 90% 60%; /* = brand */
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 24 30% 96%;
+    --secondary-foreground: 20 14% 16%;
+
+    --muted: 24 22% 95%;
+    --muted-foreground: 20 8% 44%;
+
+    --accent: 24 60% 95%;
+    --accent-foreground: 12 83% 40%;
+
+    --destructive: 0 80% 58%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 24 16% 90%;
+    --input: 24 16% 90%;
+    --ring: 12 90% 60%;
+
+    --radius: 1rem; /* bo góc lớn mặc định 16px */
+  }
+
+  .dark {
+    --background: 20 16% 8%; /* nâu-than ấm, không xám lạnh */
+    --foreground: 30 20% 96%;
+
+    --card: 20 14% 11%;
+    --card-foreground: 30 20% 96%;
+
+    --popover: 20 16% 10%;
+    --popover-foreground: 30 20% 96%;
+
+    --brand: 12 96% 64%; /* sáng hơn để nổi trên nền tối */
+    --brand-foreground: 20 16% 8%;
+
+    --mint: 152 58% 50%;
+    --mint-foreground: 20 16% 8%;
+
+    --primary: 12 96% 64%;
+    --primary-foreground: 20 16% 8%;
+
+    --secondary: 20 12% 16%;
+    --secondary-foreground: 30 20% 96%;
+
+    --muted: 20 10% 16%;
+    --muted-foreground: 30 8% 64%;
+
+    --accent: 20 14% 18%;
+    --accent-foreground: 12 96% 70%;
+
+    --destructive: 0 70% 55%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 20 10% 20%;
+    --input: 20 10% 20%;
+    --ring: 12 96% 64%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: "cv11", "ss01";
+    text-rendering: optimizeLegibility;
+  }
+  /* Tiêu đề dùng font display, cân chỉnh chữ */
+  h1, h2, h3, h4 {
+    @apply font-display tracking-tight;
+  }
+  /* Scrollbar tinh tế */
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb {
+    @apply rounded-full bg-muted-foreground/25;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    @apply bg-muted-foreground/40;
+  }
+}
+
+@layer components {
+  /* Glassmorphism tinh tế cho header & cart (xu hướng 2026) */
+  .glass {
+    @apply backdrop-blur-xl backdrop-saturate-150;
+    background-color: hsl(var(--background) / 0.7);
+    border-color: hsl(var(--border) / 0.6);
+  }
+  .glass-strong {
+    @apply backdrop-blur-2xl backdrop-saturate-150;
+    background-color: hsl(var(--card) / 0.85);
+  }
+
+  /* Skeleton loading có hiệu ứng shimmer */
+  .skeleton {
+    @apply relative overflow-hidden rounded-lg bg-muted;
+  }
+  .skeleton::after {
+    @apply absolute inset-0 -translate-x-full animate-shimmer;
+    content: "";
+    background-image: linear-gradient(
+      90deg,
+      transparent,
+      hsl(var(--foreground) / 0.06),
+      transparent
+    );
+  }
+
+  /* Text gradient thương hiệu */
+  .text-gradient-brand {
+    @apply bg-clip-text text-transparent;
+    background-image: linear-gradient(135deg, hsl(12 96% 60%), hsl(8 88% 52%));
+  }
+}
+
+@layer utilities {
+  /* Ẩn scrollbar cho hàng danh mục cuộn ngang */
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+  .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+  /* Cân chỉnh khoảng cách an toàn cho bottom-sheet / sticky cart trên mobile */
+  .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+}

@@ -5,6 +5,8 @@ import type { NextAuthConfig } from "next-auth";
  * Providers thật + adapter nằm ở src/auth.ts (Node runtime).
  */
 export const authConfig = {
+  // Tin tưởng host từ proxy (cần khi deploy sau reverse proxy như Vercel)
+  trustHost: true,
   pages: {
     signIn: "/dang-nhap",
     error: "/dang-nhap",
